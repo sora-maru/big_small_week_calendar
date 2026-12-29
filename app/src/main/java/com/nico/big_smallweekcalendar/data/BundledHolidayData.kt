@@ -5,7 +5,7 @@ import java.time.LocalDate
 
 /** Official holiday arrangements shipped for reliable offline use. */
 object BundledHolidayData {
-    val availableYears: Set<Int> = setOf(2025, 2026)
+    val availableYears: Set<Int> = setOf(2025, 2026, 2027)
 
     fun forYear(year: Int): Map<LocalDate, OfficialHoliday> = buildMap {
         when (year) {
@@ -37,6 +37,21 @@ object BundledHolidayData {
                 addHoliday("中秋节", "2026-09-25", "2026-09-27")
                 addHoliday("国庆节", "2026-10-01", "2026-10-07")
                 addWorkday("国庆节", "2026-10-10")
+            }
+
+            2027 -> {
+                addHoliday("元旦", "2027-01-01", "2027-01-03")
+                addWorkday("春节", "2027-01-31")
+                addHoliday("春节", "2027-02-05", "2027-02-13")
+                addWorkday("春节", "2027-02-14")
+                addHoliday("清明节", "2027-04-03", "2027-04-05")
+                addHoliday("劳动节", "2027-05-01", "2027-05-05")
+                addWorkday("劳动节", "2027-05-08")
+                addHoliday("端午节", "2027-06-09", "2027-06-09")
+                addHoliday("中秋节", "2027-09-15", "2027-09-15")
+                addWorkday("国庆节", "2027-09-26")
+                addHoliday("国庆节", "2027-10-01", "2027-10-07")
+                addWorkday("国庆节", "2027-10-09")
             }
         }
     }

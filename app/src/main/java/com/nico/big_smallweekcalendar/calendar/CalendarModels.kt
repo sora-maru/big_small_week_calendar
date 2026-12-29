@@ -27,3 +27,9 @@ data class OfficialHoliday(
     val name: String,
     val isOffDay: Boolean,
 )
+
+enum class CustomDayStatus { OFF, WORK }
+
+data class DayOverride(val status: CustomDayStatus? = null, val note: String = "") {
+    val isEmpty: Boolean get() = status == null && note.isBlank()
+}

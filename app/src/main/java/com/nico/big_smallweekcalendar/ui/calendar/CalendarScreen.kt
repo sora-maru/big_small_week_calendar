@@ -17,6 +17,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,12 +51,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -71,13 +74,17 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nico.big_smallweekcalendar.calendar.ChineseCalendar
+import com.nico.big_smallweekcalendar.calendar.CustomDayStatus
+import com.nico.big_smallweekcalendar.calendar.DayOverride
 import com.nico.big_smallweekcalendar.calendar.LunarDate
+import com.nico.big_smallweekcalendar.calendar.MonthWorkSummary
 import com.nico.big_smallweekcalendar.calendar.OfficialHoliday
 import com.nico.big_smallweekcalendar.calendar.WeekPattern
 import com.nico.big_smallweekcalendar.calendar.WeekType
 import com.nico.big_smallweekcalendar.calendar.calendarWeeks
 import com.nico.big_smallweekcalendar.calendar.isRestDay
 import com.nico.big_smallweekcalendar.calendar.monthForPage
+import com.nico.big_smallweekcalendar.calendar.monthWorkSummary
 import com.nico.big_smallweekcalendar.calendar.nextOfficialHolidayCountdown
 import com.nico.big_smallweekcalendar.calendar.nextRestDayCountdown
 import java.time.DayOfWeek
@@ -87,7 +94,7 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
-private val fullDateFormat = DateTimeFormatter.ofPattern("yyyy年M月d日 · EEEE", Locale.SIMPLIFIED_CHINESE)
+internal val fullDateFormat = DateTimeFormatter.ofPattern("yyyy年M月d日 · EEEE", Locale.SIMPLIFIED_CHINESE)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -99,12 +106,19 @@ internal fun CalendarScreen(
     selectedDateState: State<LocalDate>,
     holidays: Map<LocalDate, OfficialHoliday>,
     weekPattern: WeekPattern?,
+    overrides: Map<LocalDate, DayOverride>,
     syncing: Boolean,
     onSelectDate: (LocalDate) -> Unit,
     onSelectMonth: (YearMonth) -> Unit,
+    onSaveOverride: (LocalDate, DayOverride) -> Unit,
+    onSetWeekType: (LocalDate, WeekType) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     var showMonthPicker by remember { mutableStateOf(false) }
+    var editingDate by rememberSaveable { mutableStateOf<LocalDate?>(null) }
+    val summary = remember(visibleMonth, holidays, weekPattern, overrides) {
+        monthWorkSummary(visibleMonth, holidays, weekPattern, overrides)
+    }
     val currentMonth = YearMonth.from(today)
     val haptic = LocalHapticFeedback.current
     val onDateClick = remember(haptic, onSelectDate) {
@@ -138,6 +152,7 @@ internal fun CalendarScreen(
         Column(Modifier.fillMaxSize().padding(innerPadding)) {
             MonthHeader(
                 month = visibleMonth,
+                summary = summary,
                 syncing = syncing,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -158,15 +173,33 @@ internal fun CalendarScreen(
                         today = today,
                         holidays = holidays,
                         weekPattern = weekPattern,
+                        overrides = overrides,
                         selectedDateState = selectedDateState,
                         onDateClick = onDateClick,
+                        onDateLongClick = { date ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            editingDate = date
+                        },
                         modifier = Modifier.fillMaxSize().graphicsLayer().padding(horizontal = 10.dp),
                     )
                 }
-                DateDetailsCard(selectedDateState, today, holidays, weekPattern)
+                DateDetailsCard(selectedDateState, today, holidays, weekPattern, overrides) { editingDate = it }
                 Spacer(Modifier.height(88.dp))
             }
         }
+    }
+    editingDate?.let { date ->
+        DayOverrideSheet(
+            date = date,
+            initial = overrides[date] ?: DayOverride(),
+            weekType = weekPattern?.typeFor(date),
+            onSetWeekType = { onSetWeekType(date, it) },
+            onDismiss = { editingDate = null },
+            onSave = {
+                onSaveOverride(date, it)
+                editingDate = null
+            },
+        )
     }
     if (showMonthPicker) {
         MonthYearPickerSheet(
@@ -184,6 +217,7 @@ internal fun CalendarScreen(
 @Composable
 private fun MonthHeader(
     month: YearMonth,
+    summary: MonthWorkSummary,
     syncing: Boolean,
     onClick: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -208,7 +242,7 @@ private fun MonthHeader(
                 Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = null)
             }
             Text(
-                "本月共 ${month.lengthOfMonth()} 天",
+                "本月上 ${summary.workDays} 天 · 休 ${summary.restDays} 天",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -243,8 +277,10 @@ private fun CalendarGrid(
     today: LocalDate,
     holidays: Map<LocalDate, OfficialHoliday>,
     weekPattern: WeekPattern?,
+    overrides: Map<LocalDate, DayOverride>,
     selectedDateState: State<LocalDate>,
     onDateClick: (LocalDate) -> Unit,
+    onDateLongClick: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val weeks = remember(month) {
@@ -292,10 +328,13 @@ private fun CalendarGrid(
                         isToday = date == today,
                         selectedDateState = selectedDateState,
                         holiday = holidays[date],
+                        dayOverride = overrides[date],
+                        weekType = type,
                         lunar = day.lunar,
                         labels = day.labels,
                         modifier = Modifier.weight(1f).fillMaxHeight(),
                         onClick = { onDateClick(date) },
+                        onLongClick = { onDateLongClick(date) },
                     )
                 }
             }
@@ -314,6 +353,7 @@ private data class CalendarDayContent(
     val labels: List<String>,
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CalendarDay(
     date: LocalDate,
@@ -321,35 +361,50 @@ private fun CalendarDay(
     isToday: Boolean,
     selectedDateState: State<LocalDate>,
     holiday: OfficialHoliday?,
+    dayOverride: DayOverride?,
+    weekType: WeekType?,
     lunar: LunarDate?,
     labels: List<String>,
     modifier: Modifier,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
 ) {
     val isSelected by remember(date, selectedDateState) {
         derivedStateOf { selectedDateState.value == date }
     }
+    val colors = MaterialTheme.colorScheme
+    val customStatus = dayOverride?.status
+    val smallSaturday = customStatus == null && holiday == null &&
+        date.dayOfWeek == DayOfWeek.SATURDAY && weekType == WeekType.SMALL
+    val offDay = customStatus?.let { it == CustomDayStatus.OFF } ?: holiday?.isOffDay
     val dayColor = when {
-        !inMonth -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.28f)
-        date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurface
+        !inMonth -> colors.onSurface.copy(alpha = .28f)
+        offDay == false || smallSaturday -> colors.onSurface
+        offDay == true || date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY -> colors.primary
+        else -> colors.onSurface
     }
     val regularLabel = labels.firstOrNull() ?: lunar?.shortName.orEmpty()
-    val label = if (holiday?.isOffDay == true) holiday.name.substringBefore(",") else regularLabel
+    val holidayLabel = holiday?.takeIf { it.isOffDay && customStatus != CustomDayStatus.WORK }
+        ?.name?.substringBefore(",")
     val shape = RoundedCornerShape(12.dp)
-    val statusColor = if (holiday?.isOffDay == false) {
-        MaterialTheme.colorScheme.tertiary
-    } else {
-        MaterialTheme.colorScheme.primary
+    val statusColor = when {
+        smallSaturday -> colors.secondary
+        offDay == false -> colors.tertiary
+        else -> colors.primary
     }
     val backgroundColor = when {
         isToday -> MaterialTheme.colorScheme.primary
-        holiday == null -> Color.Transparent
+        offDay == null -> Color.Transparent
         else -> statusColor.copy(alpha = if (inMonth) .11f else .05f)
     }
     val dateTextColor = if (isToday) MaterialTheme.colorScheme.onPrimary else dayColor
     Box(
-        modifier = modifier.clickable(onClick = onClick).padding(2.dp),
+        modifier = modifier.combinedClickable(
+            onClick = onClick,
+            onLongClickLabel = "标注日期",
+            onLongClick = onLongClick,
+            hapticFeedbackEnabled = false,
+        ).padding(2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -383,11 +438,11 @@ private fun CalendarDay(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = label,
+                    text = holidayLabel ?: regularLabel,
                     maxLines = 1,
                     color = when {
                         isToday -> MaterialTheme.colorScheme.onPrimary.copy(alpha = .92f)
-                        holiday?.isOffDay == true -> MaterialTheme.colorScheme.primary
+                        holidayLabel != null -> colors.primary
                         else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (inMonth) 1f else .45f)
                     },
                     fontSize = 10.sp,
@@ -395,12 +450,19 @@ private fun CalendarDay(
                 )
             }
         }
-        holiday?.let {
-            val badgeContainerColor = if (isToday) MaterialTheme.colorScheme.surface else statusColor
-            val badgeContentColor = if (isToday) statusColor else if (it.isOffDay) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.onTertiary
+        if (dayOverride != null && !dayOverride.isEmpty) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 3.dp).size(4.dp)
+                    .background(if (isToday) colors.onPrimary else colors.primary, CircleShape),
+            )
+        }
+        if (offDay != null || smallSaturday) {
+            val badgeContainerColor = if (isToday) colors.surface else statusColor
+            val badgeContentColor = when {
+                isToday -> statusColor
+                smallSaturday -> colors.onSecondary
+                offDay == true -> colors.onPrimary
+                else -> colors.onTertiary
             }
             Box(
                 modifier = Modifier
@@ -412,7 +474,7 @@ private fun CalendarDay(
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    text = if (it.isOffDay) "休" else "班",
+                    text = if (offDay == true) "休" else "班",
                     color = badgeContentColor,
                     style = TextStyle(
                         fontSize = 7.sp,
@@ -448,6 +510,8 @@ private fun DateDetailsCard(
     today: LocalDate,
     holidays: Map<LocalDate, OfficialHoliday>,
     weekPattern: WeekPattern?,
+    overrides: Map<LocalDate, DayOverride>,
+    onEdit: (LocalDate) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     Surface(
@@ -477,7 +541,10 @@ private fun DateDetailsCard(
                     )
                     weekPattern?.let { WeekBadge(it.typeFor(date)) }
                 }
-                Text(date.format(fullDateFormat), style = MaterialTheme.typography.titleMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(date.format(fullDateFormat), Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    TextButton(onClick = { onEdit(date) }) { Text("标注") }
+                }
                 if (lunar != null) {
                     Text(
                         "${lunar.yearName} · 农历$lunarName",
@@ -485,9 +552,13 @@ private fun DateDetailsCard(
                         color = colors.onSurfaceVariant,
                     )
                 }
-                DateLabels(date, lunar, holidays[date])
+                val dayOverride = overrides[date]
+                DateLabels(date, lunar, holidays[date], dayOverride?.status)
+                if (dayOverride != null && dayOverride.note.isNotBlank()) {
+                    Text(dayOverride.note, style = MaterialTheme.typography.bodyLarge)
+                }
                 HorizontalDivider(Modifier.padding(vertical = 6.dp), color = colors.outlineVariant.copy(alpha = .6f))
-                CountdownBar(date, today, holidays, weekPattern)
+                CountdownBar(date, today, holidays, weekPattern, overrides)
             }
         }
     }
@@ -495,21 +566,27 @@ private fun DateDetailsCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun DateLabels(date: LocalDate, lunar: LunarDate?, holiday: OfficialHoliday?) {
+private fun DateLabels(date: LocalDate, lunar: LunarDate?, holiday: OfficialHoliday?, status: CustomDayStatus?) {
     val labels = remember(date, lunar) { ChineseCalendar.labels(date, lunar) }
     val colors = MaterialTheme.colorScheme
     val holidayName = holiday?.name?.substringBefore(",")
     val weekend = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
-    if (labels.isEmpty() && holiday == null && !weekend) return
+    if (labels.isEmpty() && holiday == null && !weekend && status == null) return
     FlowRow(
         modifier = Modifier.padding(top = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        when (status) {
+            CustomDayStatus.OFF -> DatePill("自定义休", colors.primaryContainer, colors.onPrimaryContainer)
+            CustomDayStatus.WORK -> DatePill("自定义班", colors.tertiaryContainer, colors.onTertiaryContainer)
+            null -> Unit
+        }
         labels.filterNot { it == holidayName }.forEach {
             DatePill(it, colors.surfaceContainerHighest, colors.onSurface)
         }
         when {
+            status != null && holidayName != null -> DatePill(holidayName, colors.surfaceContainerHighest, colors.onSurface)
             holiday?.isOffDay == true -> DatePill("$holidayName · 放假", colors.primaryContainer, colors.onPrimaryContainer)
             holiday != null -> DatePill("$holidayName · 调休上班", colors.tertiaryContainer, colors.onTertiaryContainer)
             weekend -> DatePill("周末", colors.surfaceContainerHighest, colors.onSurfaceVariant)
@@ -534,11 +611,12 @@ private fun CountdownBar(
     today: LocalDate,
     holidays: Map<LocalDate, OfficialHoliday>,
     weekPattern: WeekPattern?,
+    overrides: Map<LocalDate, DayOverride>,
 ) {
-    val (relative, status) = remember(date, today, holidays, weekPattern) {
+    val (relative, status) = remember(date, today, holidays, weekPattern, overrides) {
         if (date == today) {
-            val rest = nextRestDayCountdown(today, holidays, weekPattern)
-            val holiday = nextOfficialHolidayCountdown(today, holidays)
+            val rest = nextRestDayCountdown(today, holidays, weekPattern, overrides = overrides)
+            val holiday = nextOfficialHolidayCountdown(today, holidays, overrides)
             val restText = when {
                 rest == null -> "暂无休息安排"
                 rest.daysUntil == 0 -> "今日休息"
@@ -546,14 +624,14 @@ private fun CountdownBar(
             }
             val holidayText = when {
                 holiday == null -> "暂无已公布假期"
-                holiday.daysUntil == 0 -> "今天放假 · ${holiday.name}"
+                holiday.daysUntil == 0 -> "法定假期 · ${holiday.name}"
                 else -> "距 ${holiday.name} 放假 ${holiday.daysUntil} 天"
             }
             restText to holidayText
         } else {
             val days = ChronoUnit.DAYS.between(today, date)
             val relativeText = if (days > 0) "$days 天后" else "${-days} 天前"
-            relativeText to if (isRestDay(date, holidays, weekPattern)) "休息日" else "上班日"
+            relativeText to if (isRestDay(date, holidays, weekPattern, overrides)) "休息日" else "上班日"
         }
     }
     FlowRow(

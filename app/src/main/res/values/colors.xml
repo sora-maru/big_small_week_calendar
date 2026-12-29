@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="widget_surface">#F4F7FF</color>
+    <color name="widget_outline">#D9E4F8</color>
+    <color name="widget_title">#182741</color>
+    <color name="widget_muted">#52627B</color>
+    <color name="widget_big">#DCE7FF</color>
+    <color name="widget_big_text">#103667</color>
+    <color name="widget_small">#FFE8BE</color>
+    <color name="widget_small_text">#654100</color>
+    <color name="widget_chip">#FFFFFF</color>
+    <color name="widget_rest">#275EC1</color>
+    <color name="widget_work">#AD493D</color>
+</resources>

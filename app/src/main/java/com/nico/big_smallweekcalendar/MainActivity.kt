@@ -32,6 +32,7 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.net.toUri
+import com.nico.big_smallweekcalendar.calendar.DayOverride
 import com.nico.big_smallweekcalendar.calendar.PAGE_COUNT
 import com.nico.big_smallweekcalendar.calendar.WeekPattern
 import com.nico.big_smallweekcalendar.calendar.WeekType
@@ -44,6 +45,7 @@ import com.nico.big_smallweekcalendar.ui.settings.SettingsScreen
 import com.nico.big_smallweekcalendar.ui.setup.WeekSetupScreen
 import com.nico.big_smallweekcalendar.ui.theme.BigSmallWeekCalendarTheme
 import com.nico.big_smallweekcalendar.ui.theme.ThemeMode
+import com.nico.big_smallweekcalendar.widget.CalendarWidgetProvider
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
@@ -136,6 +138,7 @@ private fun CalendarApp(
     }
     val loadedHolidayYears = remember { holidays.keys.mapTo(mutableSetOf()) { it.year } }
     var weekPattern by remember { mutableStateOf(preferences.loadWeekPattern()) }
+    var overrides by remember { mutableStateOf(preferences.loadDayOverrides()) }
     var apiKey by remember { mutableStateOf(preferences.loadTianApiKey()) }
     var syncingYears by remember { mutableStateOf(emptySet<Int>()) }
     var syncNotices by remember { mutableStateOf(emptyMap<Int, String>()) }
@@ -152,16 +155,29 @@ private fun CalendarApp(
     val selectedDateState = rememberUpdatedState(selectedDate)
     val onSelectDate = remember { { date: LocalDate -> selectedDateText = date.toString() } }
 
-    fun saveCurrentWeekType(type: WeekType) {
-        val anchor = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+    fun saveWeekType(date: LocalDate, type: WeekType) {
+        val anchor = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val patternValue = WeekPattern(anchor, type)
         preferences.saveWeekPattern(patternValue)
         preferences.markWeekPromptSeen()
         weekPattern = patternValue
+        CalendarWidgetProvider.refreshAll(context)
     }
 
-    fun jumpToMonth(targetMonth: YearMonth) {
+    fun saveDayOverride(date: LocalDate, value: DayOverride) {
+        if (value.isEmpty) {
+            preferences.clearDayOverride(date)
+            overrides = overrides - date
+        } else {
+            preferences.saveDayOverride(date, value)
+            overrides = overrides + (date to value)
+        }
+        CalendarWidgetProvider.refreshAll(context)
+    }
+
+    fun jumpToMonth(targetMonth: YearMonth, targetDate: LocalDate? = null) {
         val targetPage = pageForMonth(targetMonth)
+        if (targetPage !in 0 until PAGE_COUNT) return
         scope.launch {
             if (abs(targetPage - pagerState.currentPage) <= 12) {
                 pagerState.animateScrollToPage(targetPage)
@@ -169,7 +185,7 @@ private fun CalendarApp(
                 pagerState.scrollToPage(targetPage)
             }
             selectionPage = targetPage
-            onSelectDate(if (targetMonth == currentMonth) today else targetMonth.atDay(1))
+            onSelectDate(targetDate ?: if (targetMonth == currentMonth) today else targetMonth.atDay(1))
         }
     }
 
@@ -203,6 +219,7 @@ private fun CalendarApp(
                     val data = if (year in result.updatedYears) repository.load(setOf(year)) else emptyMap()
                     result to data
                 }
+                if (year in result.updatedYears) CalendarWidgetProvider.refreshAll(context)
                 awaitPagerIdle()
                 if (refreshed.isNotEmpty()) {
                     holidays = holidays.filterKeys { it.year != year } + refreshed
@@ -282,7 +299,7 @@ private fun CalendarApp(
             Destination.SETUP -> WeekSetupScreen(
                 today = today,
                 onSelect = { type ->
-                    saveCurrentWeekType(type)
+                    saveWeekType(today, type)
                     showWeekSetup = false
                 },
                 onSkip = returnToCalendar,
@@ -295,9 +312,15 @@ private fun CalendarApp(
                 selectedDateState = selectedDateState,
                 holidays = holidays,
                 weekPattern = weekPattern,
+                overrides = overrides,
                 syncing = visibleMonth.year in syncingYears,
-                onSelectDate = onSelectDate,
-                onSelectMonth = ::jumpToMonth,
+                onSelectDate = { date ->
+                    val month = YearMonth.from(date)
+                    if (month == visibleMonth) onSelectDate(date) else jumpToMonth(month, date)
+                },
+                onSelectMonth = { jumpToMonth(it) },
+                onSaveOverride = ::saveDayOverride,
+                onSetWeekType = ::saveWeekType,
                 onOpenSettings = { showSettings = true },
             )
             Destination.SETTINGS -> SettingsScreen(
@@ -313,10 +336,11 @@ private fun CalendarApp(
                 lastRefresh = repository.lastRefresh(visibleMonth.year),
                 syncNotice = syncNotices[visibleMonth.year],
                 onBack = returnToCalendar,
-                onWeekTypeChange = ::saveCurrentWeekType,
+                onWeekTypeChange = { saveWeekType(today, it) },
                 onClearWeekPattern = {
                     preferences.clearWeekPattern()
                     weekPattern = null
+                    CalendarWidgetProvider.refreshAll(context)
                 },
                 onSaveKey = {
                     preferences.saveTianApiKey(it)

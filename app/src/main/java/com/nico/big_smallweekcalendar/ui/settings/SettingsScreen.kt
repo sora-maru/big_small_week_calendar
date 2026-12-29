@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,11 +47,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -58,6 +62,10 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.nico.big_smallweekcalendar.calendar.WeekPattern
 import com.nico.big_smallweekcalendar.calendar.WeekType
+import com.nico.big_smallweekcalendar.data.AppRelease
+import com.nico.big_smallweekcalendar.data.AppUpdateChecker
+import com.nico.big_smallweekcalendar.data.VersionFormatException
+import com.nico.big_smallweekcalendar.data.isNewerVersion
 import com.nico.big_smallweekcalendar.ui.theme.ThemeMode
 import java.time.DayOfWeek
 import java.time.Instant
@@ -65,6 +73,9 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.TemporalAdjusters
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -204,6 +215,61 @@ internal fun SettingsScreen(
                     Spacer(Modifier.width(6.dp))
                     Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
+            }
+            AppUpdateGroup()
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun AppUpdateGroup() {
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val scope = rememberCoroutineScope()
+    val version = remember(context) {
+        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    }
+    var checking by remember { mutableStateOf(false) }
+    var update by remember { mutableStateOf<AppRelease?>(null) }
+    var notice by remember { mutableStateOf("") }
+    SettingsGroup(Icons.Rounded.Info, "关于与更新") {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text("当前版本 $version", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+            FilledTonalButton(
+                enabled = !checking,
+                onClick = {
+                    checking = true
+                    update = null
+                    notice = ""
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { AppUpdateChecker.latestRelease()?.takeIf { isNewerVersion(it.tag, version) } }
+                        }
+                        result.onSuccess { release ->
+                            update = release
+                            notice = if (release == null) "暂无可用正式更新" else "发现新版本 ${release.tag}"
+                        }.onFailure { error ->
+                            notice = when (error) {
+                                is VersionFormatException -> "检查更新失败：版本信息格式异常"
+                                else -> "检查更新失败，请稍后重试"
+                            }
+                        }
+                        checking = false
+                    }
+                },
+            ) { Text(if (checking) "检查中…" else "检查更新") }
+        }
+        if (notice.isNotEmpty()) Hint(notice)
+        update?.let { release ->
+            if (release.body.isNotBlank()) Text(release.body, style = MaterialTheme.typography.bodyMedium)
+            TextButton(onClick = {
+                runCatching { uriHandler.openUri(release.downloadUrl) }
+                    .onFailure { notice = "无法打开下载链接，请检查浏览器设置" }
+            }) {
+                Text("前往下载")
+                Spacer(Modifier.width(6.dp))
+                Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
             }
         }
     }
