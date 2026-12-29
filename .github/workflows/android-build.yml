@@ -26,9 +26,11 @@ permissions:
 
 jobs:
   build:
-    name: Test & Build Debug APK
+    name: Test & Build APK
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    outputs:
+      has_release_apk: ${{ steps.check_signing.outputs.has_signing }}
 
     steps:
       - name: Checkout repository
@@ -67,42 +69,124 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || !inputs.skip_tests }}
         run: ./gradlew testDebugUnitTest --stacktrace
 
-      - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace
-
-      - name: Prepare APK artifact
+      - name: Check release signing secrets
+        id: check_signing
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          mkdir -p dist
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$STORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            echo "has_signing=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets detected."
+          else
+            echo "has_signing=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets not configured yet; will validate unsigned Release build and publish Debug APK."
+          fi
+
+      - name: Decode release keystore
+        if: ${{ steps.check_signing.outputs.has_signing == 'true' }}
+        env:
+          KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+        run: |
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > "${{ runner.temp }}/release-keystore.jks"
+          test -s "${{ runner.temp }}/release-keystore.jks"
+
+      - name: Build signed Release APK
+        if: ${{ steps.check_signing.outputs.has_signing == 'true' }}
+        env:
+          SIGNING_KEYSTORE_PATH: ${{ runner.temp }}/release-keystore.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
+
+      - name: Verify signed Release APK
+        if: ${{ steps.check_signing.outputs.has_signing == 'true' }}
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          APKSIGNER="$(find "$SDK_ROOT/build-tools" -maxdepth 2 -name apksigner -type f 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -x "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs app/build/outputs/apk/release/app-release.apk
+          else
+            ls -lh app/build/outputs/apk/release/app-release.apk
+          fi
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f "${{ runner.temp }}/release-keystore.jks"
+
+      - name: Build Release (unsigned verification) & Debug APK fallback
+        if: ${{ steps.check_signing.outputs.has_signing != 'true' }}
+        run: |
+          ./gradlew assembleRelease assembleDebug --stacktrace
+
+      - name: Prepare Release APK artifact
+        if: ${{ steps.check_signing.outputs.has_signing == 'true' }}
+        run: |
+          mkdir -p dist-release
           if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            APK_NAME="BigSmallWeekCalendar-${GITHUB_REF_NAME}-debug.apk"
+            APK_NAME="BigSmallWeekCalendar-${GITHUB_REF_NAME}.apk"
           else
             SHORT_SHA="${GITHUB_SHA::7}"
-            APK_NAME="BigSmallWeekCalendar-debug-${SHORT_SHA}.apk"
+            APK_NAME="BigSmallWeekCalendar-release-${SHORT_SHA}.apk"
           fi
-          cp app/build/outputs/apk/debug/app-debug.apk "dist/${APK_NAME}"
-          ls -lh "dist/${APK_NAME}"
+          cp app/build/outputs/apk/release/app-release.apk "dist-release/${APK_NAME}"
+          ls -lh "dist-release/${APK_NAME}"
+          {
+            echo "### 正式版 Release APK 构建完成"
+            echo "- 文件名：\`${APK_NAME}\`"
+            echo "- 大小：$(du -h "dist-release/${APK_NAME}" | cut -f1)"
+            echo "- 优化：已开启 R8 代码与资源压缩 + 正式签名"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload Release APK
+        if: ${{ steps.check_signing.outputs.has_signing == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: BigSmallWeekCalendar-release-apk
+          path: dist-release/*.apk
+          retention-days: 90
+          if-no-files-found: error
+
+      - name: Prepare Debug APK artifact (fallback when signing secrets are not set)
+        if: ${{ steps.check_signing.outputs.has_signing != 'true' }}
+        run: |
+          mkdir -p dist-debug
+          SHORT_SHA="${GITHUB_SHA::7}"
+          APK_NAME="BigSmallWeekCalendar-debug-${SHORT_SHA}.apk"
+          cp app/build/outputs/apk/debug/app-debug.apk "dist-debug/${APK_NAME}"
+          ls -lh "dist-debug/${APK_NAME}"
+          {
+            echo "### 构建验证完成（尚未配置正式签名 Secrets）"
+            echo "- 已验证 \`assembleRelease\`（R8 压缩与资源打包通过）"
+            echo "- 可安装产物：\`${APK_NAME}\`（Debug 签名）"
+            echo "- 在仓库 **Settings → Secrets and variables → Actions** 配置 \`SIGNING_KEYSTORE_BASE64\`、\`SIGNING_STORE_PASSWORD\`、\`SIGNING_KEY_ALIAS\`、\`SIGNING_KEY_PASSWORD\` 后，重新运行即可自动产出可安装的正式签名 Release APK。"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload Debug APK
+        if: ${{ steps.check_signing.outputs.has_signing != 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: BigSmallWeekCalendar-debug-apk
-          path: dist/*.apk
+          path: dist-debug/*.apk
           retention-days: 30
           if-no-files-found: error
 
   release:
     name: Publish GitHub Release
     needs: build
-    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.has_release_apk == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
 
     steps:
-      - name: Download built APK
+      - name: Download signed Release APK
         uses: actions/download-artifact@v4
         with:
-          name: BigSmallWeekCalendar-debug-apk
+          name: BigSmallWeekCalendar-release-apk
           path: release-apk
 
       - name: Create or update GitHub Release

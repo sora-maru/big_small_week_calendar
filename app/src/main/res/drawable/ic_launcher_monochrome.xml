@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Minimalist Monochrome Adaptive Icon (Android 13+ Material You themed icon) -->
+    <!-- Calendar rings -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M37,22h5a2.5,2.5 0,0 1,2.5 2.5v8a2.5,2.5 0,0 1,-2.5 2.5h-5a2.5,2.5 0,0 1,-2.5 -2.5v-8A2.5,2.5 0,0 1,37 22z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M66,22h5a2.5,2.5 0,0 1,2.5 2.5v8a2.5,2.5 0,0 1,-2.5 2.5h-5a2.5,2.5 0,0 1,-2.5 -2.5v-8A2.5,2.5 0,0 1,66 22z" />
+    <!-- Calendar outer frame with top header bar -->
+    <path
+        android:fillColor="#000000"
+        android:fillType="evenOdd"
+        android:pathData="M34,30h40c5.52,0 10,4.48 10,10v32c0,5.52 -4.48,10 -10,10H34c-5.52,0 -10,-4.48 -10,-10V40C24,34.48 28.48,30 34,30zM29,45v27c0,2.76 2.24,5 5,5h40c2.76,0 5,-2.24 5,-5V45H29z" />
+    <!-- Row 1: Big week (5 workdays bar + 2 rest dots) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M36,52h17a3,3 0,0 1,3 3v0a3,3 0,0 1,-3 3h-17a3,3 0,0 1,-3 -3v0A3,3 0,0 1,36 52z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M63,55m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M72.5,55m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+    <!-- Row 2: Small week (6 workdays bar + 1 rest dot) -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M36,65h27a3,3 0,0 1,3 3v0a3,3 0,0 1,-3 3h-27a3,3 0,0 1,-3 -3v0A3,3 0,0 1,36 65z" />
+    <path
+        android:fillColor="#000000"
+        android:pathData="M72.5,68m-3.2,0a3.2,3.2 0,1 1,6.4 0a3.2,3.2 0,1 1,-6.4 0" />
+</vector>
