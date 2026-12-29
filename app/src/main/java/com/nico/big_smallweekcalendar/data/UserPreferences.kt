@@ -52,6 +52,12 @@ class UserPreferences(context: Context) {
         preferences.edit { putString(KEY_THEME_MODE, mode.name) }
     }
 
+    fun loadDynamicColor(): Boolean = preferences.getBoolean(KEY_DYNAMIC_COLOR, false)
+
+    fun saveDynamicColor(enabled: Boolean) {
+        preferences.edit { putBoolean(KEY_DYNAMIC_COLOR, enabled) }
+    }
+
     private companion object {
         const val PREFERENCES_NAME = "calendar_preferences"
         const val KEY_ANCHOR_MONDAY = "anchor_monday"
@@ -59,5 +65,6 @@ class UserPreferences(context: Context) {
         const val KEY_WEEK_PROMPT_SEEN = "week_prompt_seen"
         const val KEY_TIAN_API = "tian_api_key"
         const val KEY_THEME_MODE = "theme_mode"
+        const val KEY_DYNAMIC_COLOR = "dynamic_color"
     }
 }

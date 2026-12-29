@@ -3,7 +3,18 @@ package com.nico.big_smallweekcalendar.calendar
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
+
+private val PAGER_ANCHOR_MONTH = YearMonth.of(2000, 1)
+private const val FIRST_PAGE = 10_000
+internal const val PAGE_COUNT = 20_001
+
+internal fun pageForMonth(month: YearMonth): Int =
+    FIRST_PAGE + ChronoUnit.MONTHS.between(PAGER_ANCHOR_MONTH, month).toInt()
+
+internal fun monthForPage(page: Int): YearMonth =
+    PAGER_ANCHOR_MONTH.plusMonths((page - FIRST_PAGE).toLong())
 
 data class CalendarWeek(
     val monday: LocalDate,
