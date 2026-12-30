@@ -16,7 +16,9 @@ import com.nico.big_smallweekcalendar.calendar.nextOfficialHolidayCountdown
 import com.nico.big_smallweekcalendar.calendar.nextRestDayCountdown
 import com.nico.big_smallweekcalendar.calendar.pageForMonth
 import com.nico.big_smallweekcalendar.data.BundledHolidayData
+import com.nico.big_smallweekcalendar.data.filterHolidaysForYear
 import com.nico.big_smallweekcalendar.data.isNewerVersion
+import com.nico.big_smallweekcalendar.data.timorHoliday
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -69,6 +71,31 @@ class CalendarLogicTest {
         assertEquals(8, lunar?.month)
         assertEquals(15, lunar?.day)
         assertTrue("中秋节" in ChineseCalendar.labels(date, lunar))
+    }
+
+    @Test
+    fun holidayFilterKeepsOnlyRequestedYearIncludingBothBoundaries() {
+        val first = LocalDate.of(2027, 1, 1)
+        val last = LocalDate.of(2027, 12, 31)
+        val expected = mapOf(
+            first to OfficialHoliday("元旦", true),
+            last to OfficialHoliday("调休", false),
+        )
+        val adjacent = mapOf(
+            first.minusDays(1) to OfficialHoliday("调休", false),
+            last.plusDays(1) to OfficialHoliday("元旦", true),
+        )
+
+        assertEquals(expected, filterHolidaysForYear(expected + adjacent, 2027))
+        assertTrue(filterHolidaysForYear(adjacent, 2027).isEmpty())
+    }
+
+    @Test
+    fun timorUsesTargetOnlyForMakeUpWorkdays() {
+        assertEquals(OfficialHoliday("春节", false), timorHoliday(false, "春节前补班", "春节"))
+        assertEquals(OfficialHoliday("元旦", true), timorHoliday(true, "元旦", "春节"))
+        assertEquals(OfficialHoliday("国庆节", false), timorHoliday(false, "国庆节", " "))
+        assertEquals(OfficialHoliday("法定节假日", true), timorHoliday(true, "", ""))
     }
 
     @Test

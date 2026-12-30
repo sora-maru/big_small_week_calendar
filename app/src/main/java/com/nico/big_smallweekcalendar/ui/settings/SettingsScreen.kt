@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
@@ -33,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -57,8 +55,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.nico.big_smallweekcalendar.calendar.WeekPattern
 import com.nico.big_smallweekcalendar.calendar.WeekType
@@ -86,7 +82,6 @@ internal fun SettingsScreen(
     onDynamicColorChange: (Boolean) -> Unit,
     pattern: WeekPattern?,
     today: LocalDate,
-    apiKey: String,
     syncing: Boolean,
     syncYear: Int,
     lastRefresh: Long,
@@ -94,11 +89,8 @@ internal fun SettingsScreen(
     onBack: () -> Unit,
     onWeekTypeChange: (WeekType) -> Unit,
     onClearWeekPattern: () -> Unit,
-    onSaveKey: (String) -> Unit,
-    onSync: (String) -> Unit,
-    onOpenDocs: () -> Unit,
+    onSync: () -> Unit,
 ) {
-    var draftKey by remember(apiKey) { mutableStateOf(apiKey) }
     val currentType = pattern?.typeFor(today)
     val monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
     val sunday = monday.plusDays(6)
@@ -170,19 +162,9 @@ internal fun SettingsScreen(
             }
             SettingsGroup(Icons.Rounded.CloudDownload, "节假日数据源") {
                 Text(
-                    "启动时自动更新当年安排。填写 Key 后使用天聚数行年度接口，留空则使用公开接口。",
+                    "自动通过多个免 Key 公开数据源后台静默更新，断网时使用本地缓存与 2025–2027 内置安排。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = draftKey,
-                    onValueChange = { draftKey = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    singleLine = true,
-                    label = { Text("TianAPI Key（可选）") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 )
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -190,11 +172,7 @@ internal fun SettingsScreen(
                         Hint(if (lastRefresh == 0L) "尚未从网络更新" else "上次更新：${formatRefreshDate(lastRefresh)}")
                     }
                     FilledTonalButton(
-                        onClick = {
-                            val key = draftKey.trim()
-                            onSaveKey(key)
-                            onSync(key)
-                        },
+                        onClick = onSync,
                         enabled = !syncing,
                     ) {
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -208,12 +186,6 @@ internal fun SettingsScreen(
                         color = if (it.startsWith("更新失败")) colors.error else colors.primary,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                }
-                Hint("已公布的安排会保存在本地，网络失败时继续使用缓存和内置安排。")
-                TextButton(onClick = onOpenDocs) {
-                    Text("查看 TianAPI 接口说明")
-                    Spacer(Modifier.width(6.dp))
-                    Icon(Icons.AutoMirrored.Outlined.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                 }
             }
             AppUpdateGroup()

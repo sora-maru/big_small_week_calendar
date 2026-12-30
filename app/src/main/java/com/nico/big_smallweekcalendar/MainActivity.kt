@@ -1,6 +1,5 @@
 package com.nico.big_smallweekcalendar
 
-import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -31,7 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.net.toUri
 import com.nico.big_smallweekcalendar.calendar.DayOverride
 import com.nico.big_smallweekcalendar.calendar.PAGE_COUNT
 import com.nico.big_smallweekcalendar.calendar.WeekPattern
@@ -139,7 +137,6 @@ private fun CalendarApp(
     val loadedHolidayYears = remember { holidays.keys.mapTo(mutableSetOf()) { it.year } }
     var weekPattern by remember { mutableStateOf(preferences.loadWeekPattern()) }
     var overrides by remember { mutableStateOf(preferences.loadDayOverrides()) }
-    var apiKey by remember { mutableStateOf(preferences.loadTianApiKey()) }
     var syncingYears by remember { mutableStateOf(emptySet<Int>()) }
     var syncNotices by remember { mutableStateOf(emptyMap<Int, String>()) }
     var selectedDateText by rememberSaveable { mutableStateOf(today.toString()) }
@@ -208,14 +205,14 @@ private fun CalendarApp(
         }
     }
 
-    fun syncYear(year: Int, key: String, force: Boolean, showErrorToast: Boolean) {
+    fun syncYear(year: Int, force: Boolean, showErrorToast: Boolean) {
         if (year in syncingYears || (!force && !repository.shouldRefresh(year))) return
         syncingYears += year
         syncNotices -= year
         scope.launch {
             try {
                 val (result, refreshed) = withContext(Dispatchers.IO) {
-                    val result = repository.refresh(setOf(year), key)
+                    val result = repository.refresh(setOf(year))
                     val data = if (year in result.updatedYears) repository.load(setOf(year)) else emptyMap()
                     result to data
                 }
@@ -228,8 +225,7 @@ private fun CalendarApp(
                 val notice = when {
                     result.errorMessage != null -> "更新失败：${result.errorMessage}"
                     year !in result.updatedYears -> "暂无新的节假日安排"
-                    key.isBlank() -> "节假日已更新 · 公开接口"
-                    else -> "节假日已更新 · ${HolidayRepository.SOURCE_NAME}"
+                    else -> result.sourceName?.let { "节假日已更新 · $it" } ?: "节假日已更新"
                 }
                 syncNotices += year to notice
                 if (showErrorToast && result.errorMessage != null) {
@@ -242,7 +238,7 @@ private fun CalendarApp(
     }
 
     LaunchedEffect(Unit) {
-        syncYear(today.year, apiKey, force = true, showErrorToast = true)
+        syncYear(today.year, force = false, showErrorToast = false)
     }
 
     LaunchedEffect(today) {
@@ -269,7 +265,7 @@ private fun CalendarApp(
         loadLocalYears(setOf(year))
         if (alreadySyncing) return@LaunchedEffect
         awaitPagerIdle()
-        syncYear(year, apiKey, force = false, showErrorToast = false)
+        syncYear(year, force = false, showErrorToast = false)
     }
 
     val destination = when {
@@ -313,7 +309,6 @@ private fun CalendarApp(
                 holidays = holidays,
                 weekPattern = weekPattern,
                 overrides = overrides,
-                syncing = visibleMonth.year in syncingYears,
                 onSelectDate = { date ->
                     val month = YearMonth.from(date)
                     if (month == visibleMonth) onSelectDate(date) else jumpToMonth(month, date)
@@ -330,7 +325,6 @@ private fun CalendarApp(
                 onDynamicColorChange = onDynamicColorChange,
                 pattern = weekPattern,
                 today = today,
-                apiKey = apiKey,
                 syncing = visibleMonth.year in syncingYears,
                 syncYear = visibleMonth.year,
                 lastRefresh = repository.lastRefresh(visibleMonth.year),
@@ -342,14 +336,7 @@ private fun CalendarApp(
                     weekPattern = null
                     CalendarWidgetProvider.refreshAll(context)
                 },
-                onSaveKey = {
-                    preferences.saveTianApiKey(it)
-                    apiKey = it.trim()
-                },
-                onSync = { key -> syncYear(visibleMonth.year, key, force = true, showErrorToast = true) },
-                onOpenDocs = {
-                    context.startActivity(Intent(Intent.ACTION_VIEW, HolidayRepository.SOURCE_PAGE.toUri()))
-                },
+                onSync = { syncYear(visibleMonth.year, force = true, showErrorToast = true) },
             )
         }
     }

@@ -13,6 +13,13 @@ import java.time.LocalDate
 class UserPreferences(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
 
+    init {
+        val legacyKey = "tian_api_key"
+        if (preferences.contains(legacyKey)) {
+            preferences.edit { remove(legacyKey) }
+        }
+    }
+
     fun loadWeekPattern(): WeekPattern? {
         val anchor = preferences.getString(KEY_ANCHOR_MONDAY, null) ?: return null
         val type = preferences.getString(KEY_ANCHOR_TYPE, null) ?: return null
@@ -69,12 +76,6 @@ class UserPreferences(context: Context) {
         preferences.edit { putBoolean(KEY_WEEK_PROMPT_SEEN, true) }
     }
 
-    fun loadTianApiKey(): String = preferences.getString(KEY_TIAN_API, "").orEmpty()
-
-    fun saveTianApiKey(apiKey: String) {
-        preferences.edit { putString(KEY_TIAN_API, apiKey.trim()) }
-    }
-
     fun loadThemeMode(): ThemeMode = preferences.getString(KEY_THEME_MODE, null)
         ?.let { value -> runCatching { ThemeMode.valueOf(value) }.getOrNull() }
         ?: ThemeMode.SYSTEM
@@ -94,7 +95,6 @@ class UserPreferences(context: Context) {
         const val KEY_ANCHOR_MONDAY = "anchor_monday"
         const val KEY_ANCHOR_TYPE = "anchor_type"
         const val KEY_WEEK_PROMPT_SEEN = "week_prompt_seen"
-        const val KEY_TIAN_API = "tian_api_key"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_DYNAMIC_COLOR = "dynamic_color"
         const val KEY_DAY_OVERRIDES = "day_overrides_json"

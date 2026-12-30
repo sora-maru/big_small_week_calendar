@@ -42,7 +42,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
@@ -107,7 +106,6 @@ internal fun CalendarScreen(
     holidays: Map<LocalDate, OfficialHoliday>,
     weekPattern: WeekPattern?,
     overrides: Map<LocalDate, DayOverride>,
-    syncing: Boolean,
     onSelectDate: (LocalDate) -> Unit,
     onSelectMonth: (YearMonth) -> Unit,
     onSaveOverride: (LocalDate, DayOverride) -> Unit,
@@ -153,7 +151,6 @@ internal fun CalendarScreen(
             MonthHeader(
                 month = visibleMonth,
                 summary = summary,
-                syncing = syncing,
                 onClick = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     showMonthPicker = true
@@ -218,7 +215,6 @@ internal fun CalendarScreen(
 private fun MonthHeader(
     month: YearMonth,
     summary: MonthWorkSummary,
-    syncing: Boolean,
     onClick: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
@@ -247,7 +243,6 @@ private fun MonthHeader(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-        if (syncing) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
         FilledTonalIconButton(onClick = onOpenSettings) {
             Icon(Icons.Rounded.Settings, contentDescription = "设置")
         }
